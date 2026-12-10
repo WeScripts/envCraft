@@ -1,0 +1,6 @@
+{
+  "name": "EnvCraft - Professional .env Editor & AI Config Assistant",
+  "description": "A feature-rich, secure environment variable editor with real-time parsing, validation, backup history, multi-environment profiles, and AI-powered variable generation & security auditing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
