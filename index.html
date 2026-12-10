@@ -3,16 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>envCraft - Professional .env Editor & AI Config Assistant</title>
-    <meta name="description" content="A feature-rich, secure environment variable editor with real-time parsing, validation, backup history, multi-environment profiles, and AI-powered variable generation & security auditing." />
-    <meta property="og:title" content="envCraft - Professional .env Editor & AI Config Assistant" />
-    <meta property="og:description" content="A feature-rich, secure environment variable editor with real-time parsing, validation, backup history, multi-environment profiles, and AI-powered variable generation & security auditing." />
+    <title>envCraft — Pro .env Editor &amp; AI Config Assistant</title>
+    <meta
+      name="description"
+      content="Local-first .env editor &amp; AI config assistant with multi-profile support, custom path editing, validation, and automatic backups."
+    />
+    <meta property="og:title" content="envCraft — Pro .env Editor &amp; AI Config Assistant" />
+    <meta
+      property="og:description"
+      content="Local-first .env editor &amp; AI config assistant with multi-profile support, custom path editing, validation, and automatic backups."
+    />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        if (localStorage.getItem('envcraft_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

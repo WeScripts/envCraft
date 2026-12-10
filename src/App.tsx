@@ -4,7 +4,24 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUp,
+  CheckCircle2,
+  Code,
+  Download,
+  FileCode,
+  History,
+  Layers,
+  Moon,
+  Plus,
+  Rows3,
+  Save,
+  Sliders,
+  Sparkles,
+  Sun,
+  Upload,
+} from 'lucide-react';
 import type {
   ActiveTab,
   AiAction,
@@ -15,6 +32,7 @@ import type {
   ProfileInfo,
 } from './types/env';
 import {
+  ALLOWED_PROFILES,
   buildExampleTemplate,
   diffWithExample,
   mergeEnvItems,
@@ -32,9 +50,41 @@ import { RawEditor } from './components/RawEditor';
 import { AiAssistant } from './components/AiAssistant';
 import { ExportModal } from './components/ExportModal';
 import { ImportModal } from './components/ImportModal';
+import {
+  CommandPalette,
+  ConfirmModal,
+  ErrorBoundary,
+  Modal,
+  type CommandItem,
+} from './components/ui';
+
+const TAB_ROUTES: Record<ActiveTab, string> = {
+  editor: '#/editor',
+  example: '#/example',
+  backups: '#/backups',
+  raw: '#/raw',
+  ai: '#/ai',
+};
+
+function parseHashTab(): ActiveTab {
+  if (typeof window === 'undefined') return 'editor';
+  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  if (h === 'example' || h === 'backups' || h === 'raw' || h === 'ai' || h === 'editor') {
+    return h;
+  }
+  return 'editor';
+}
+
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  variant: 'destructive' | 'primary';
+  onConfirm: () => void;
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('editor');
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(parseHashTab);
   const [activeProfile, setActiveProfile] = useState<EnvProfile>('.env');
   const [customFilePath, setCustomFilePath] = useState<string | null>(null);
   const [resolvedFilePath, setResolvedFilePath] = useState<string>('');
@@ -47,7 +97,21 @@ export default function App() {
     }
   });
   const [profiles, setProfiles] = useState<ProfileInfo[]>([]);
-  const [darkMode, setDarkMode] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('envcraft_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('envcraft_density_v1') === 'compact';
+    } catch {
+      return false;
+    }
+  });
+
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<{
@@ -70,12 +134,29 @@ export default function App() {
 
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
+  const [showPalette, setShowPalette] = useState<boolean>(false);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('env');
   const [exportResult, setExportResult] = useState<{ filename: string; data: string } | null>(null);
 
+  const setActiveTab = useCallback((tab: ActiveTab) => {
+    setActiveTabState(tab);
+    const nextHash = TAB_ROUTES[tab];
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTabState(parseHashTab());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setStatusMessage({ type, text });
-    setTimeout(() => {
+    window.setTimeout(() => {
       setStatusMessage((prev) => (prev?.text === text ? null : prev));
     }, 4000);
   }, []);
@@ -152,54 +233,92 @@ export default function App() {
     fetchBackups();
   }, [activeProfile, customFilePath, fetchEnvData, fetchProfiles, fetchBackups]);
 
-  useEffect(() => {
-    if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      setDarkMode(true);
-      document.documentElement.classList.add('dark');
-    }
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle('dark', next);
+      try {
+        localStorage.setItem('envcraft_theme', next ? 'dark' : 'light');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }, []);
 
-  const toggleDarkMode = () => {
-    const next = !darkMode;
-    setDarkMode(next);
-    document.documentElement.classList.toggle('dark', next);
-  };
+  const toggleCompact = useCallback(() => {
+    setCompact((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('envcraft_density_v1', next ? 'compact' : 'comfortable');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
-  const handleSelectProfile = (nextProfile: EnvProfile) => {
-    if (!customFilePath && nextProfile === activeProfile) return;
-    if (
-      unsavedChanges &&
-      !confirm(
-        `You have unsaved changes in ${customFilePath ?? activeProfile}. Switch to ${nextProfile} anyway?`
-      )
-    ) {
+  const activeLabel = customFilePath ?? activeProfile;
+
+  const handleSelectProfile = useCallback(
+    (nextProfile: EnvProfile) => {
+      if (!customFilePath && nextProfile === activeProfile) return;
+      if (unsavedChanges) {
+        setPendingConfirm({
+          title: 'Discard unsaved changes?',
+          description: `You have unsaved changes in ${activeLabel}. Switch to ${nextProfile} anyway?`,
+          confirmLabel: `Switch to ${nextProfile}`,
+          variant: 'destructive',
+          onConfirm: () => {
+            setPendingConfirm(null);
+            setCustomFilePath(null);
+            setActiveProfile(nextProfile);
+          },
+        });
+        return;
+      }
+      setCustomFilePath(null);
+      setActiveProfile(nextProfile);
+    },
+    [customFilePath, activeProfile, unsavedChanges, activeLabel]
+  );
+
+  const handleLoadCustomPath = useCallback(
+    (filePath: string) => {
+      if (unsavedChanges) {
+        setPendingConfirm({
+          title: 'Discard unsaved changes?',
+          description: `You have unsaved changes in ${activeLabel}. Open ${filePath} anyway?`,
+          confirmLabel: 'Open Path',
+          variant: 'destructive',
+          onConfirm: () => {
+            setPendingConfirm(null);
+            setCustomFilePath(filePath);
+          },
+        });
+        return;
+      }
+      setCustomFilePath(filePath);
+    },
+    [unsavedChanges, activeLabel]
+  );
+
+  const handleResetToProfile = useCallback(() => {
+    if (unsavedChanges) {
+      setPendingConfirm({
+        title: 'Discard unsaved changes?',
+        description: `You have unsaved changes in ${customFilePath}. Return to ${activeProfile} anyway?`,
+        confirmLabel: 'Return to Workspace',
+        variant: 'destructive',
+        onConfirm: () => {
+          setPendingConfirm(null);
+          setCustomFilePath(null);
+        },
+      });
       return;
     }
     setCustomFilePath(null);
-    setActiveProfile(nextProfile);
-  };
-
-  const handleLoadCustomPath = async (filePath: string) => {
-    if (
-      unsavedChanges &&
-      !confirm(
-        `You have unsaved changes in ${customFilePath ?? activeProfile}. Open ${filePath} anyway?`
-      )
-    ) {
-      return;
-    }
-    setCustomFilePath(filePath);
-  };
-
-  const handleResetToProfile = () => {
-    if (
-      unsavedChanges &&
-      !confirm(`You have unsaved changes in ${customFilePath}. Return to ${activeProfile} anyway?`)
-    ) {
-      return;
-    }
-    setCustomFilePath(null);
-  };
+  }, [unsavedChanges, customFilePath, activeProfile]);
 
   const handleImport = (rawText: string, mode: 'merge' | 'replace', sourceName?: string) => {
     const incoming = parseEnvContent(rawText, `imp_${Date.now()}`);
@@ -223,7 +342,7 @@ export default function App() {
     setUnsavedChanges(true);
   };
 
-  const handleAddItem = (type: 'key-value' | 'comment' = 'key-value') => {
+  const handleAddItem = useCallback((type: 'key-value' | 'comment' = 'key-value') => {
     const newItem: EnvItem = {
       id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       key: type === 'key-value' ? 'NEW_VARIABLE' : '',
@@ -235,7 +354,7 @@ export default function App() {
     };
     setEnvItems((prev) => [...prev, newItem]);
     setUnsavedChanges(true);
-  };
+  }, []);
 
   const handleDeleteItem = (id: string) => {
     setEnvItems((prev) => prev.filter((item) => item.id !== id));
@@ -253,10 +372,10 @@ export default function App() {
     setUnsavedChanges(true);
   };
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
+    if (!unsavedChanges || saving) return;
     setSaving(true);
     try {
-      const targetLabel = customFilePath ?? activeProfile;
       const res = await fetch('/api/env', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -271,7 +390,7 @@ export default function App() {
         setEnvContent(data.envContent);
         setEnvItems(data.envItems);
         setUnsavedChanges(false);
-        showToast('success', `${targetLabel} saved successfully (backup created)`);
+        showToast('success', `${activeLabel} saved successfully (backup created)`);
         fetchBackups();
         fetchProfiles();
       } else {
@@ -282,17 +401,9 @@ export default function App() {
     } finally {
       setSaving(false);
     }
-  };
+  }, [unsavedChanges, saving, customFilePath, envItems, activeProfile, activeLabel, showToast, fetchBackups, fetchProfiles]);
 
-  const handleRestoreBackup = async (filename: string) => {
-    const targetLabel = customFilePath ?? activeProfile;
-    if (
-      !confirm(
-        `Restore backup ${filename} into ${targetLabel}? A snapshot of the current file will be saved first.`
-      )
-    ) {
-      return;
-    }
+  const executeRestoreBackup = async (filename: string) => {
     try {
       const res = await fetch('/api/env/restore', {
         method: 'POST',
@@ -308,7 +419,7 @@ export default function App() {
         setEnvContent(data.envContent);
         setEnvItems(data.envItems);
         setUnsavedChanges(false);
-        showToast('success', `Restored ${filename} into ${targetLabel}`);
+        showToast('success', `Restored ${filename} into ${activeLabel}`);
         fetchBackups();
         fetchProfiles();
         setActiveTab('editor');
@@ -320,6 +431,19 @@ export default function App() {
     }
   };
 
+  const handleRestoreBackup = (filename: string) => {
+    setPendingConfirm({
+      title: 'Restore backup snapshot?',
+      description: `Restore ${filename} into ${activeLabel}? A snapshot of the current file will be saved automatically before overwriting.`,
+      confirmLabel: 'Restore Snapshot',
+      variant: 'primary',
+      onConfirm: () => {
+        setPendingConfirm(null);
+        void executeRestoreBackup(filename);
+      },
+    });
+  };
+
   const handleAddMissingFromExample = (missing: EnvItem[]) => {
     const cloned = missing.map((item, idx) => ({
       ...item,
@@ -327,7 +451,7 @@ export default function App() {
     }));
     setEnvItems((prev) => [...prev, ...cloned]);
     setUnsavedChanges(true);
-    showToast('success', `Added ${cloned.length} missing variable(s) to ${activeProfile}`);
+    showToast('success', `Added ${cloned.length} missing variable(s) to ${activeLabel}`);
     setActiveTab('editor');
   };
 
@@ -392,25 +516,28 @@ export default function App() {
     setActiveTab('editor');
   };
 
-  const handleExport = async (format: ExportFormat) => {
-    setExportFormat(format);
-    try {
-      const res = await fetch('/api/env/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: envItems, format }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setExportResult({ filename: data.filename, data: data.data });
-        setShowExportModal(true);
-      } else {
-        showToast('error', data.error || 'Export failed');
+  const handleExport = useCallback(
+    async (format: ExportFormat) => {
+      setExportFormat(format);
+      try {
+        const res = await fetch('/api/env/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: envItems, format }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          setExportResult({ filename: data.filename, data: data.data });
+          setShowExportModal(true);
+        } else {
+          showToast('error', data.error || 'Export failed');
+        }
+      } catch {
+        showToast('error', 'Failed to export');
       }
-    } catch {
-      showToast('error', 'Failed to export');
-    }
-  };
+    },
+    [envItems, showToast]
+  );
 
   const downloadExportFile = () => {
     if (!exportResult) return;
@@ -423,6 +550,157 @@ export default function App() {
     URL.revokeObjectURL(url);
     showToast('success', `Downloaded ${exportResult.filename}`);
   };
+
+  // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+S, ?, 1-5)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowPalette((prev) => !prev);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSave();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcuts((prev) => !prev);
+      } else if (e.key === '1') {
+        setActiveTab('editor');
+      } else if (e.key === '2') {
+        setActiveTab('example');
+      } else if (e.key === '3') {
+        setActiveTab('backups');
+      } else if (e.key === '4') {
+        setActiveTab('raw');
+      } else if (e.key === '5') {
+        setActiveTab('ai');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave, setActiveTab]);
+
+  const commands = useMemo<CommandItem[]>(
+    () => [
+      {
+        id: 'tab-editor',
+        label: 'Go to Editor',
+        group: 'Navigation',
+        hint: '1',
+        icon: <Sliders className="w-3.5 h-3.5" />,
+        onRun: () => setActiveTab('editor'),
+      },
+      {
+        id: 'tab-example',
+        label: 'Go to .env.example Sync',
+        group: 'Navigation',
+        hint: '2',
+        icon: <FileCode className="w-3.5 h-3.5" />,
+        onRun: () => setActiveTab('example'),
+      },
+      {
+        id: 'tab-backups',
+        label: 'Go to History & Backups',
+        group: 'Navigation',
+        hint: '3',
+        icon: <History className="w-3.5 h-3.5" />,
+        onRun: () => setActiveTab('backups'),
+      },
+      {
+        id: 'tab-raw',
+        label: 'Go to Raw View',
+        group: 'Navigation',
+        hint: '4',
+        icon: <Code className="w-3.5 h-3.5" />,
+        onRun: () => setActiveTab('raw'),
+      },
+      {
+        id: 'tab-ai',
+        label: 'Go to AI Assistant',
+        group: 'Navigation',
+        hint: '5',
+        icon: <Sparkles className="w-3.5 h-3.5" />,
+        onRun: () => setActiveTab('ai'),
+      },
+      {
+        id: 'act-add-var',
+        label: 'Add Variable',
+        group: 'Actions',
+        icon: <Plus className="w-3.5 h-3.5" />,
+        onRun: () => {
+          setActiveTab('editor');
+          handleAddItem('key-value');
+        },
+      },
+      {
+        id: 'act-save',
+        label: `Save ${activeLabel}`,
+        group: 'Actions',
+        hint: 'Ctrl+S',
+        icon: <Save className="w-3.5 h-3.5" />,
+        onRun: () => void handleSave(),
+      },
+      {
+        id: 'act-import',
+        label: 'Upload / Import .env',
+        group: 'Actions',
+        icon: <Upload className="w-3.5 h-3.5" />,
+        onRun: () => setShowImportModal(true),
+      },
+      {
+        id: 'act-export',
+        label: 'Export Configuration',
+        group: 'Actions',
+        icon: <Download className="w-3.5 h-3.5" />,
+        onRun: () => void handleExport('env'),
+      },
+      {
+        id: 'act-theme',
+        label: darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        group: 'Appearance',
+        icon: darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />,
+        onRun: toggleDarkMode,
+      },
+      {
+        id: 'act-density',
+        label: compact ? 'Use Comfortable Row Density' : 'Use Compact Row Density',
+        group: 'Appearance',
+        icon: <Rows3 className="w-3.5 h-3.5" />,
+        onRun: toggleCompact,
+      },
+      ...ALLOWED_PROFILES.map((p) => ({
+        id: `profile-${p}`,
+        label: `Switch Profile: ${p}`,
+        group: 'Profiles',
+        icon: <Layers className="w-3.5 h-3.5" />,
+        onRun: () => handleSelectProfile(p),
+      })),
+    ],
+    [
+      setActiveTab,
+      handleAddItem,
+      activeLabel,
+      handleSave,
+      handleExport,
+      darkMode,
+      toggleDarkMode,
+      compact,
+      toggleCompact,
+      handleSelectProfile,
+    ]
+  );
 
   const validationIssues = useMemo(() => validateEnvItems(envItems), [envItems]);
   const errorCount = useMemo(
@@ -437,150 +715,242 @@ export default function App() {
     () => diffWithExample(envItems, exampleItems),
     [envItems, exampleItems]
   );
+  const variableCount = useMemo(
+    () => envItems.filter((i) => !i.isEmptyLine && !i.isCommentLine && i.key.trim()).length,
+    [envItems]
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
-      {statusMessage && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border text-sm font-medium ${
-            statusMessage.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
+    <ErrorBoundary scope="Application">
+      <div className="min-h-screen flex flex-col">
+        {statusMessage && (
+          <div
+            role="status"
+            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium shadow-lg ${
+              statusMessage.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                : 'bg-red-50 dark:bg-red-950/90 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+            }`}
+          >
+            {statusMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            )}
+            <span>{statusMessage.text}</span>
+          </div>
+        )}
+
+        <Header
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          activeProfile={activeProfile}
+          customFilePath={customFilePath}
+          profiles={profiles}
+          onSelectProfile={handleSelectProfile}
+          darkMode={darkMode}
+          toggleDarkMode={toggleDarkMode}
+          compact={compact}
+          toggleCompact={toggleCompact}
+          unsavedChanges={unsavedChanges}
+          saving={saving}
+          errorCount={errorCount}
+          warningCount={warningCount}
+          backupsCount={backups.length}
+          onSave={handleSave}
+          onOpenExport={() => handleExport('env')}
+          onOpenPalette={() => setShowPalette(true)}
+          onOpenShortcuts={() => setShowShortcuts(true)}
+        />
+
+        <PathBar
+          resolvedFilePath={resolvedFilePath}
+          customFilePath={customFilePath}
+          recentPaths={recentPaths}
+          onLoadCustomPath={handleLoadCustomPath}
+          onResetToProfile={handleResetToProfile}
+          onOpenImport={() => setShowImportModal(true)}
+        />
+
+        <main className="flex-1 w-full px-4 sm:px-6 py-5 flex flex-col min-w-0">
+          <ErrorBoundary scope={activeTab} key={activeTab}>
+            {activeTab === 'editor' && (
+              <EnvEditor
+                activeLabel={activeLabel}
+                envItems={envItems}
+                loading={loading}
+                compact={compact}
+                issues={validationIssues}
+                onItemChange={handleItemChange}
+                onAddItem={handleAddItem}
+                onDeleteItem={handleDeleteItem}
+                onMoveItem={handleMoveItem}
+              />
+            )}
+
+            {activeTab === 'example' && (
+              <ExampleSyncView
+                activeLabel={activeLabel}
+                exampleContent={exampleContent}
+                diff={exampleDiff}
+                onCopyExample={() => {
+                  navigator.clipboard.writeText(exampleContent);
+                  showToast('success', 'Copied .env.example to clipboard!');
+                }}
+                onAddMissingToEnv={handleAddMissingFromExample}
+                onSyncEnvToExample={handleSyncEnvToExample}
+              />
+            )}
+
+            {activeTab === 'backups' && (
+              <BackupsView
+                activeLabel={activeLabel}
+                backups={backups}
+                onCopyBackup={(content) => {
+                  navigator.clipboard.writeText(content);
+                  showToast('success', 'Copied backup content');
+                }}
+                onRestoreBackup={handleRestoreBackup}
+              />
+            )}
+
+            {activeTab === 'raw' && (
+              <RawEditor
+                activeLabel={activeLabel}
+                envItems={envItems}
+                saving={saving}
+                unsavedChanges={unsavedChanges}
+                onReplaceItems={(items) => {
+                  setEnvItems(items);
+                  setUnsavedChanges(true);
+                }}
+                onCopyRaw={(text) => {
+                  navigator.clipboard.writeText(text);
+                  showToast('success', 'Copied raw env to clipboard!');
+                }}
+                onSave={handleSave}
+              />
+            )}
+
+            {activeTab === 'ai' && (
+              <AiAssistant
+                aiPrompt={aiPrompt}
+                setAiPrompt={setAiPrompt}
+                aiLoading={aiLoading}
+                aiResult={aiResult}
+                onRunAi={handleAiAction}
+                onCopyResult={() => {
+                  navigator.clipboard.writeText(aiResult);
+                  showToast('success', 'Copied AI output to clipboard');
+                }}
+                onApplyGenerated={handleApplyAiGenerated}
+              />
+            )}
+          </ErrorBoundary>
+        </main>
+
+        {/* Extended Full-Width Bottom Navigation Footer */}
+        <footer className="w-full px-4 sm:px-6 py-3 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <span className="font-semibold text-zinc-800 dark:text-zinc-200">envCraft</span>
+            <span>·</span>
+            <span>{activeLabel}</span>
+            <span>·</span>
+            <span>{variableCount} vars</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {(['editor', 'example', 'backups', 'raw', 'ai'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100 ${
+                  activeTab === tab ? 'font-semibold text-zinc-900 dark:text-zinc-100' : ''
+                }`}
+              >
+                {tab === 'example' ? '.env.example' : tab === 'ai' ? 'AI' : tab}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+          >
+            <ArrowUp className="w-3 h-3" />
+            <span>Top</span>
+          </button>
+        </footer>
+
+        <ExportModal
+          open={showExportModal}
+          exportFormat={exportFormat}
+          exportResult={exportResult}
+          onClose={() => setShowExportModal(false)}
+          onSelectFormat={handleExport}
+          onCopy={() => {
+            if (!exportResult) return;
+            navigator.clipboard.writeText(exportResult.data);
+            showToast('success', `Copied ${exportResult.filename} to clipboard!`);
+          }}
+          onDownload={downloadExportFile}
+        />
+
+        <ImportModal
+          open={showImportModal}
+          activeLabel={activeLabel}
+          onClose={() => setShowImportModal(false)}
+          onImport={handleImport}
+        />
+
+        <CommandPalette
+          open={showPalette}
+          commands={commands}
+          onClose={() => setShowPalette(false)}
+        />
+
+        <Modal
+          open={showShortcuts}
+          onClose={() => setShowShortcuts(false)}
+          title="Keyboard Shortcuts"
+          size="sm"
         >
-          {statusMessage.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-600" />
-          )}
-          <span>{statusMessage.text}</span>
-        </div>
-      )}
+          <div className="space-y-2.5 text-xs">
+            {[
+              ['Ctrl / Cmd + K', 'Open Command Palette'],
+              ['Ctrl / Cmd + S', 'Save active .env file'],
+              ['1 – 5', 'Switch primary tabs'],
+              ['?', 'Toggle this shortcuts dialog'],
+              ['Esc', 'Close active modal or palette'],
+            ].map(([key, desc]) => (
+              <div
+                key={key}
+                className="flex items-center justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800 last:border-0"
+              >
+                <span className="text-zinc-600 dark:text-zinc-300">{desc}</span>
+                <kbd className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
+                  {key}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </Modal>
 
-      <Header
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        activeProfile={activeProfile}
-        profiles={profiles}
-        onSelectProfile={handleSelectProfile}
-        darkMode={darkMode}
-        toggleDarkMode={toggleDarkMode}
-        unsavedChanges={unsavedChanges}
-        saving={saving}
-        errorCount={errorCount}
-        warningCount={warningCount}
-        backupsCount={backups.length}
-        onSave={handleSave}
-        onOpenExport={() => handleExport('env')}
-      />
-
-      <PathBar
-        resolvedFilePath={resolvedFilePath}
-        customFilePath={customFilePath}
-        recentPaths={recentPaths}
-        onLoadCustomPath={handleLoadCustomPath}
-        onResetToProfile={handleResetToProfile}
-        onOpenImport={() => setShowImportModal(true)}
-      />
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 flex flex-col">
-        {activeTab === 'editor' && (
-          <EnvEditor
-            activeProfile={activeProfile}
-            envItems={envItems}
-            loading={loading}
-            issues={validationIssues}
-            onItemChange={handleItemChange}
-            onAddItem={handleAddItem}
-            onDeleteItem={handleDeleteItem}
-            onMoveItem={handleMoveItem}
-          />
-        )}
-
-        {activeTab === 'example' && (
-          <ExampleSyncView
-            activeProfile={activeProfile}
-            exampleContent={exampleContent}
-            diff={exampleDiff}
-            onCopyExample={() => {
-              navigator.clipboard.writeText(exampleContent);
-              showToast('success', 'Copied .env.example to clipboard!');
-            }}
-            onAddMissingToEnv={handleAddMissingFromExample}
-            onSyncEnvToExample={handleSyncEnvToExample}
-          />
-        )}
-
-        {activeTab === 'backups' && (
-          <BackupsView
-            activeProfile={activeProfile}
-            backups={backups}
-            onCopyBackup={(content) => {
-              navigator.clipboard.writeText(content);
-              showToast('success', 'Copied backup content');
-            }}
-            onRestoreBackup={handleRestoreBackup}
-          />
-        )}
-
-        {activeTab === 'raw' && (
-          <RawEditor
-            activeProfile={activeProfile}
-            envItems={envItems}
-            saving={saving}
-            unsavedChanges={unsavedChanges}
-            onReplaceItems={(items) => {
-              setEnvItems(items);
-              setUnsavedChanges(true);
-            }}
-            onCopyRaw={(text) => {
-              navigator.clipboard.writeText(text);
-              showToast('success', 'Copied raw env to clipboard!');
-            }}
-            onSave={handleSave}
-          />
-        )}
-
-        {activeTab === 'ai' && (
-          <AiAssistant
-            aiPrompt={aiPrompt}
-            setAiPrompt={setAiPrompt}
-            aiLoading={aiLoading}
-            aiResult={aiResult}
-            onRunAi={handleAiAction}
-            onCopyResult={() => {
-              navigator.clipboard.writeText(aiResult);
-              showToast('success', 'Copied AI output to clipboard');
-            }}
-            onApplyGenerated={handleApplyAiGenerated}
-          />
-        )}
-      </main>
-
-      <footer className="py-6 px-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
-        envCraft Pro · Secure Environment Configuration Manager
-      </footer>
-
-      <ExportModal
-        open={showExportModal}
-        exportFormat={exportFormat}
-        exportResult={exportResult}
-        onClose={() => setShowExportModal(false)}
-        onSelectFormat={handleExport}
-        onCopy={() => {
-          if (!exportResult) return;
-          navigator.clipboard.writeText(exportResult.data);
-          showToast('success', `Copied ${exportResult.filename} to clipboard!`);
-        }}
-        onDownload={downloadExportFile}
-      />
-
-      <ImportModal
-        open={showImportModal}
-        activeLabel={customFilePath ?? activeProfile}
-        onClose={() => setShowImportModal(false)}
-        onImport={handleImport}
-      />
-    </div>
+        <ConfirmModal
+          open={Boolean(pendingConfirm)}
+          onClose={() => setPendingConfirm(null)}
+          onConfirm={() => pendingConfirm?.onConfirm()}
+          title={pendingConfirm?.title ?? ''}
+          description={pendingConfirm?.description ?? ''}
+          confirmLabel={pendingConfirm?.confirmLabel}
+          variant={pendingConfirm?.variant}
+        />
+      </div>
+    </ErrorBoundary>
   );
 }
