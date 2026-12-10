@@ -558,7 +558,7 @@ export default function App() {
       </main>
 
       <footer className="py-6 px-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
-        EnvCraft Pro · Secure Environment Configuration Manager
+        envCraft Pro · Secure Environment Configuration Manager
       </footer>
 
       <ExportModal

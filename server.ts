@@ -34,14 +34,14 @@ async function startServer() {
   if (!fs.existsSync(defaultEnvPath)) {
     fs.writeFileSync(
       defaultEnvPath,
-      '# Environment Variables\nPORT=3000\nNODE_ENV=development\nAPP_TITLE="EnvCraft App"\n',
+      '# Environment Variables\nPORT=3000\nNODE_ENV=development\nAPP_TITLE="envCraft App"\n',
       'utf8'
     );
   }
   if (!fs.existsSync(envExamplePath)) {
     fs.writeFileSync(
       envExamplePath,
-      '# Example Environment Variables\nPORT=3000\nNODE_ENV=development\nAPP_TITLE="EnvCraft App"\n',
+      '# Example Environment Variables\nPORT=3000\nNODE_ENV=development\nAPP_TITLE="envCraft App"\n',
       'utf8'
     );
   }
@@ -440,7 +440,7 @@ async function startServer() {
 
   const port = process.env.PORT || 3000;
   app.listen(port, () => {
-    console.log(`EnvCraft server running on http://localhost:${port}`);
+    console.log(`envCraft server running on http://localhost:${port}`);
   });
 }
 

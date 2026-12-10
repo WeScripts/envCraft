@@ -1,6 +1,6 @@
-# EnvCraft — Pro `.env` Editor & AI Config Assistant
+# envCraft — Pro `.env` Editor & AI Config Assistant
 
-EnvCraft is a local-first environment variable manager built with React 19, Vite, Tailwind CSS, Express, and the Google GenAI SDK.
+envCraft is a local-first environment variable manager built with React 19, Vite, Tailwind CSS, Express, and the Google GenAI SDK.
 
 ## Features
 

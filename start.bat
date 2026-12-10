@@ -1,16 +1,28 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+
 if not exist "node_modules" (
   echo Installing dependencies...
   call npm install --no-audit --no-fund || exit /b 1
 )
+
+if /i "%~1"=="dev" (
+  if not "%~2"=="" set "PORT=%~2"
+  echo Starting envCraft in dev mode...
+  call npm run dev
+  exit /b %errorlevel%
+)
+
 if not exist "dist" (
   echo Building app...
   call npm run build || exit /b 1
 )
+
+set "NODE_ENV=production"
 if not "%~1"=="" (
-  call npm start -- --port %~1
+  set "PORT=%~1"
+  call node server.js
 ) else (
-  call npm start
+  call node server.js
 )
